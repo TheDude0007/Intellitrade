@@ -12,13 +12,14 @@ WebSocket as agent.event messages, visible in real-time to iOS clients.
 """
 import asyncio
 import logging
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.db.database import init_db
+from app.db.database import init_db, AsyncSessionLocal
 from app.ws.hub import hub
 from app.ws.streams import stream_bus
 from app.flow.scanner import flow_scanner
@@ -39,7 +40,10 @@ from app.users.router import router as users_router
 from app.ml.router import router as ml_router
 from app.causal.router import router as causal_router
 from app.notifications.router import router as notifications_router
+from app.watchlist.router import router as watchlist_router
+from app.tournaments.router import router as tournaments_router
 from app.vmeda.router import router as vmeda_router
+from app.compete.router import get_leaderboard
 from app.vmeda.coordinator import vmeda_coordinator
 from app.alerts.outcome_tracker import outcome_tracker
 
@@ -59,6 +63,7 @@ async def lifespan(app: FastAPI):
     )
 
     await init_db()
+    await _seed_default_channels()
     await stream_bus.connect()
 
     logger.info("Database + Redis initialized")
@@ -86,6 +91,27 @@ async def lifespan(app: FastAPI):
             pass
     await stream_bus.disconnect()
     logger.info("NEXUS shut down cleanly")
+
+
+async def _seed_default_channels() -> None:
+    """Ensure the community always has at least its baseline channels."""
+    from sqlalchemy import select
+    from app.db.models import Channel
+
+    defaults = [
+        ("general", "General discussion", "general"),
+        ("alerts", "Live trade alert callouts", "alerts"),
+        ("analysis", "Chart & flow analysis", "analysis"),
+    ]
+    async with AsyncSessionLocal() as session:
+        existing = (await session.execute(select(Channel.name))).scalars().all()
+        for name, description, room_type in defaults:
+            if name not in existing:
+                session.add(Channel(
+                    id=str(uuid.uuid4()), name=name, description=description,
+                    room_type=room_type,
+                ))
+        await session.commit()
 
 
 app = FastAPI(
@@ -118,7 +144,13 @@ app.include_router(calendar_router)
 app.include_router(ml_router)
 app.include_router(causal_router)
 app.include_router(notifications_router)
+app.include_router(watchlist_router)
+app.include_router(tournaments_router)
 app.include_router(vmeda_router)
+
+# iOS's ITEndpoint hits bare `/leaderboard` (no /compete prefix); alias it to
+# the same handler rather than duplicating the query logic.
+app.add_api_route("/leaderboard", get_leaderboard, methods=["GET"], tags=["compete"])
 
 
 @app.get("/health")

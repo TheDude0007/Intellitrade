@@ -97,6 +97,23 @@ async def list_agents(current_user: User = Depends(get_current_user)):
     return page_out(list(_REGISTRY.values()))
 
 
+@router.get("/signals")
+async def get_agent_signals(
+    limit: int = 20,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    NOTE: iOS's AgentSignal/AgentType model (scalper/swingTrader/trendFollower/
+    optionsTrader) predates the NEXUS mesh rewrite and doesn't correspond to any
+    concept this backend actually produces (the mesh emits AgentEvent glass-box
+    deliberations from `orchestrator`/`context_agent`/etc., not per-persona
+    directional signals). Returning an honest empty list rather than fabricating
+    data until that product-model gap is resolved. Route must stay ahead of
+    `/{agent_type}` below, which would otherwise 404 "signals" as an agent type.
+    """
+    return page_out([])
+
+
 @router.get("/{agent_type}")
 async def get_agent(agent_type: str, current_user: User = Depends(get_current_user)):
     agent = _REGISTRY.get(agent_type)

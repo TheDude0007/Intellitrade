@@ -30,12 +30,30 @@ async def get_tickers(
     return page_out(quotes)
 
 
+_MARKET_STATUS_DISPLAY = {
+    "open": "Open",
+    "pre_market": "Pre-Market",
+    "after_hours": "After Hours",
+    "closed": "Closed",
+}
+
+
 @router.get("/summary")
 async def get_market_summary(current_user: User = Depends(get_current_user)):
-    indices = ["SPY", "QQQ", "IWM", "^VIX"]
+    """Shape matches iOS MarketSummary (marketStatus/spyChange/qqqChange/vix/updatedAt)."""
+    from datetime import datetime, timezone
+
+    indices = ["SPY", "QQQ", "^VIX"]
     quotes = await asyncio.to_thread(_yf_quotes, indices)
+    by_symbol = {q["symbol"]: q for q in quotes}
     status = await asyncio.to_thread(_market_status_sync)
-    return {"indices": quotes, "market_status": status}
+    return {
+        "market_status": _MARKET_STATUS_DISPLAY.get(status, "Closed"),
+        "spy_change": by_symbol.get("SPY", {}).get("changePercent", 0),
+        "qqq_change": by_symbol.get("QQQ", {}).get("changePercent", 0),
+        "vix": by_symbol.get("^VIX", {}).get("price", 0),
+        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
 
 
 @router.get("/{symbol}/chart")
@@ -63,6 +81,9 @@ async def get_options_chain(
 
 def _yf_quotes(symbols: list[str]) -> list[dict]:
     import yfinance as yf
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     results = []
     for sym in symbols:
         try:
@@ -72,14 +93,22 @@ def _yf_quotes(symbols: list[str]) -> list[dict]:
             change = price - prev
             pct = (change / prev * 100) if prev else 0
             results.append({
-                "symbol": sym, "price": round(price, 2),
+                "id": sym, "symbol": sym, "price": round(price, 2),
                 "change": round(change, 2), "changePercent": round(pct, 2),
                 "volume": int(info.get("lastVolume") or 0),
                 "high": round(float(info.get("dayHigh") or price), 2),
                 "low": round(float(info.get("dayLow") or price), 2),
+                "updatedAt": now,
             })
         except Exception:
-            results.append({"symbol": sym, "price": 0, "error": "unavailable"})
+            # Always emit every field the client's Codable model requires — a
+            # provider outage must not surface as an undecodable payload.
+            results.append({
+                "id": sym, "symbol": sym, "price": 0,
+                "change": 0, "changePercent": 0, "volume": 0,
+                "high": 0, "low": 0, "updatedAt": now,
+                "error": "unavailable",
+            })
     return results
 
 

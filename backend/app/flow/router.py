@@ -1,3 +1,5 @@
+from datetime import timezone
+
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, and_
@@ -83,13 +85,21 @@ async def predict_flow(
 
 
 def _serialize(f: OptionsFlow) -> dict:
+    detected_at = f.detected_at.replace(tzinfo=timezone.utc) if f.detected_at.tzinfo is None else f.detected_at
     return {
         "id": f.id, "ticker": f.ticker, "strike": f.strike,
+        # iOS's OptionsFlowEntry decodes these under different names/types than
+        # the raw column: optionType (not side), expiration as a full Date (not
+        # a bare "YYYY-MM-DD" string), timestamp (not detectedAt), plus isUnusual.
+        "option_type": f.side.value,
+        "expiration": f"{f.expiry}T00:00:00Z",
         "expiry": f.expiry, "dte": f.dte, "side": f.side.value,
         "premium": f.premium, "volume": f.volume, "openInterest": f.open_interest,
+        "impliedVolatility": f.implied_vol,
         "impliedVol": f.implied_vol, "ivPercentile": f.iv_percentile, "ivRank": f.iv_rank,
         "delta": f.delta, "gamma": f.gamma, "theta": f.theta, "vega": f.vega,
         "isSweep": f.is_sweep, "isBlock": f.is_block,
+        "is_unusual": f.is_sweep or f.is_block,
         "sentiment": f.sentiment.value, "score": f.score,
         "spotPrice": f.spot_price, "source": f.source,
         "mlPrediction": f.ml_prediction, "mlConfidence": f.ml_confidence,
@@ -98,4 +108,5 @@ def _serialize(f: OptionsFlow) -> dict:
         "marketRegime": f.market_regime.value if f.market_regime else None,
         "vixAtDetection": f.vix_at_detection,
         "detectedAt": f.detected_at.isoformat(),
+        "timestamp": detected_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }

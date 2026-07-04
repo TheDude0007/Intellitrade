@@ -2,7 +2,7 @@
 Compete router — Trader Realms 2.0: guilds, tournaments, paper trading, quests, leaderboard.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -13,7 +13,7 @@ from app.core.deps import get_current_user
 from app.core.pagination import page_out
 from app.db.database import get_db
 from app.db.models import (
-    Guild, PaperTrade, QuestNarrative, Tournament, TournamentEntry,
+    Alert, Guild, PaperTrade, QuestNarrative, Tournament, TournamentEntry,
     TradeStatus, SecurityType, User,
 )
 from app.ws.hub import hub, WSEvent, WSEventType
@@ -173,6 +173,63 @@ async def list_quests(
     return page_out([_quest_dict(q) for q in quests])
 
 
+# ─── XP Profile ──────────────────────────────────────────────────────────────
+
+_RANK_THRESHOLDS = [
+    (0,     "ROOKIE"),
+    (500,   "ANALYST"),
+    (2000,  "STRATEGIST"),
+    (5000,  "TRADER"),
+    (10000, "SENIOR_TRADER"),
+    (20000, "ELITE"),
+    (50000, "LEGEND"),
+]
+
+
+def _rank_for_xp(xp: int) -> str:
+    rank = _RANK_THRESHOLDS[0][1]
+    for min_xp, name in _RANK_THRESHOLDS:
+        if xp >= min_xp:
+            rank = name
+    return rank
+
+
+@router.get("/xp/me")
+async def get_my_xp_profile(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(PaperTrade).where(
+            PaperTrade.user_id == current_user.id,
+            PaperTrade.status == TradeStatus.closed,
+        )
+    )
+    closed_trades = result.scalars().all()
+    total_trades = len(closed_trades)
+    wins = sum(1 for t in closed_trades if (t.pnl or 0) > 0)
+    win_rate = (wins / total_trades) if total_trades else 0.0
+    total_pnl = sum((t.pnl or 0) for t in closed_trades)
+
+    return {
+        "id": current_user.id,
+        "user_email": current_user.email,
+        "xp": current_user.xp,
+        "rank": _rank_for_xp(current_user.xp),
+        "win_rate": win_rate,
+        "total_trades": total_trades,
+        "streak": 0,  # not tracked yet — honest 0 rather than fabricated
+        # camelCase on purpose: convertFromSnakeCase would turn "total_pnl" into
+        # "totalPnl", but the Swift property is "totalPnL" (capital L, matching
+        # the "PnL" domain abbreviation) — send the exact key instead.
+        "totalPnL": total_pnl,
+        # created_at is naive (SQLite drops tzinfo on read); iOS decodes this
+        # field strictly as ISO8601 and requires an explicit zone designator.
+        "joined_date": current_user.created_at.replace(tzinfo=timezone.utc)
+            .strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
 # ─── Leaderboard ─────────────────────────────────────────────────────────────
 
 @router.get("/leaderboard")
@@ -181,19 +238,47 @@ async def get_leaderboard(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Shape matches iOS LeaderboardEntry (rank/displayName/initials/traderRank/xp/winRate/weeklyPnL/totalAlerts)."""
     order = User.xp.desc() if by == "xp" else (
         User.alpha_score.desc() if by == "alpha" else User.paper_balance.desc()
     )
     result = await db.execute(select(User).order_by(order).limit(50))
     users = result.scalars().all()
-    return page_out([
-        {
-            "rank": i + 1, "userId": u.id, "fullName": u.full_name or "Anonymous",
-            "avatar": u.trader_avatar, "xp": u.xp, "alphaScore": u.alpha_score,
-            "paperBalance": u.paper_balance,
-        }
-        for i, u in enumerate(users)
-    ])
+
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    entries = []
+    for i, u in enumerate(users):
+        closed_trades = (await db.execute(
+            select(PaperTrade).where(
+                PaperTrade.user_id == u.id, PaperTrade.status == TradeStatus.closed,
+            )
+        )).scalars().all()
+        wins = sum(1 for t in closed_trades if (t.pnl or 0) > 0)
+        win_rate = (wins / len(closed_trades)) if closed_trades else 0.0
+        weekly_pnl = sum(
+            (t.pnl or 0) for t in closed_trades
+            if t.closed_at and (
+                t.closed_at.replace(tzinfo=timezone.utc) if t.closed_at.tzinfo is None else t.closed_at
+            ) >= week_ago
+        )
+        total_alerts = (await db.execute(
+            select(func.count()).select_from(Alert).where(Alert.created_by == u.id)
+        )).scalar_one()
+
+        name = u.full_name or u.email.split("@")[0]
+        parts = name.split()
+        initials = (parts[0][0] + parts[1][0]).upper() if len(parts) >= 2 else name[:2].upper()
+
+        entries.append({
+            "id": u.id, "rank": i + 1, "display_name": name, "initials": initials,
+            "trader_rank": _rank_for_xp(u.xp), "xp": u.xp,
+            "win_rate": win_rate,
+            # camelCase on purpose — convertFromSnakeCase would turn "weekly_pnl"
+            # into "weeklyPnl", but the Swift property is "weeklyPnL".
+            "weeklyPnL": weekly_pnl,
+            "total_alerts": total_alerts,
+        })
+    return page_out(entries)
 
 
 # ─── Serializers ─────────────────────────────────────────────────────────────

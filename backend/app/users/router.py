@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from pydantic import BaseModel
 
 from app.core.deps import get_current_user
 from app.db.database import get_db
-from app.db.models import User
+from app.db.models import Alert, TradeStatus, User
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -52,6 +52,41 @@ async def get_alpha_profile(current_user: User = Depends(get_current_user)):
         "level": level,
         "rank": rank,
         "paperBalance": current_user.paper_balance,
+    }
+
+
+@router.get("/{user_id}/alert-stats")
+async def get_alert_stats(
+    user_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Shape matches iOS AlertStats. Scoped to alerts attributed to (created_by) the user."""
+    if user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Cannot view another user's alert stats")
+
+    alerts = (await db.execute(
+        select(Alert).where(Alert.created_by == user_id)
+    )).scalars().all()
+    total = len(alerts)
+    open_count = sum(1 for a in alerts if a.trade_status == TradeStatus.open)
+    closed = [a for a in alerts if a.trade_status == TradeStatus.closed]
+    closed_pnls = [a.pnl_percentage for a in closed if a.pnl_percentage is not None]
+    wins = sum(1 for p in closed_pnls if p > 0)
+    losses = sum(1 for p in closed_pnls if p <= 0)
+    avg_pnl = (sum(closed_pnls) / len(closed_pnls)) if closed_pnls else 0.0
+
+    return {
+        "total_alerts": total,
+        "open_alerts": open_count,
+        "closed_alerts": len(closed),
+        "win_count": wins,
+        "loss_count": losses,
+        # camelCase on purpose — convertFromSnakeCase can't produce the
+        # capital-L "PnL" casing these Swift properties use.
+        "averagePnLPercent": avg_pnl,
+        "bestTradePnL": max(closed_pnls, default=0.0),
+        "worstTradePnL": min(closed_pnls, default=0.0),
     }
 
 
