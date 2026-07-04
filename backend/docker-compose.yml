@@ -1,0 +1,66 @@
+version: "3.9"
+
+services:
+
+  # ── TimescaleDB (PostgreSQL + time-series extension) ─────────────────────
+  db:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: intellitrade
+      POSTGRES_PASSWORD: nexus_dev_secret
+      POSTGRES_DB: intellitrade_nexus
+    ports:
+      - "5432:5432"
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U intellitrade"]
+      interval: 5s
+      retries: 10
+
+  # ── Redis (Streams + cache) ────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # ── NEXUS Backend ──────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+asyncpg://intellitrade:nexus_dev_secret@db:5432/intellitrade_nexus
+      REDIS_URL: redis://redis:6379/0
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      POLYGON_API_KEY: ${POLYGON_API_KEY:-}
+      UNUSUAL_WHALES_KEY: ${UNUSUAL_WHALES_KEY:-}
+      SCHWAB_CLIENT_ID: ${SCHWAB_CLIENT_ID:-}
+      SCHWAB_CLIENT_SECRET: ${SCHWAB_CLIENT_SECRET:-}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-please}
+      ML_PREDICTION_ENABLED: "true"
+      FLOW_AGENT_MESH_THRESHOLD: "65"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend/ml/models:/app/backend/ml/models  # mount ML artifacts
+
+volumes:
+  timescale_data:
+  redis_data:

@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make:*)",
+      "Bash(pip:*)",
+      "Bash(pytest:*)",
+      "Bash(uvicorn:*)",
+      "Bash(flyctl:*)",
+      "Bash(xcodebuild:*)",
+      "Bash(npm:*)",
+      "Bash(curl:*)",
+      "Bash(git:*)",
+      "Read(~/Developer/IntelliTrade-nexus/**)",
+      "Read(~/Developer/IntelliTrade/**)",
+      "Write(~/Developer/IntelliTrade-nexus/**)",
+      "Write(~/Developer/IntelliTrade/**)"
+    ]
+  },
+  "env": {
+    "VMEDA_MESH_INSTANCES": "3"
+  }
+}

@@ -1,0 +1,18 @@
+name       = "intellitrade-nexus-edge"
+main       = "worker.js"
+account_id = ""   # set via CLOUDFLARE_ACCOUNT_ID env var or wrangler login
+compatibility_date = "2025-01-01"
+
+# Routes: all traffic to api.intellitrade.app goes through this worker
+[[routes]]
+  pattern = "api.intellitrade.app/*"
+  zone_name = "intellitrade.app"
+
+[vars]
+  ORIGIN = "https://intellitrade-nexus.fly.dev"
+
+# KV namespace for edge caching (create with: wrangler kv:namespace create EDGE_CACHE)
+[[kv_namespaces]]
+  binding  = "EDGE_CACHE"
+  id       = ""   # fill after: wrangler kv:namespace create EDGE_CACHE
+  preview_id = "" # fill after: wrangler kv:namespace create EDGE_CACHE --preview

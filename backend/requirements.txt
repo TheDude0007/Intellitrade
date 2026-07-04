@@ -1,0 +1,61 @@
+# IntelliTrade NEXUS — Backend Requirements
+
+# Web framework
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+
+# Database
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0          # PostgreSQL / TimescaleDB
+aiosqlite==0.20.0        # SQLite (dev)
+alembic==1.14.0
+
+# Validation
+pydantic==2.10.3
+pydantic-settings==2.7.0
+
+# Auth
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+PyJWT>=2.9.0
+cryptography==44.0.0
+email-validator==2.2.0
+
+# HTTP
+httpx==0.28.1
+aiohttp==3.11.11
+h2>=4.0.0                # httpx HTTP/2 support (required for APNs)
+
+# Redis Streams event bus
+redis==5.2.1
+
+# Market data
+yfinance==0.2.50
+pandas==2.2.3
+numpy==2.2.1
+
+# Options math (Black-Scholes, Granger causality)
+scipy==1.14.1
+
+# AI — multi-agent mesh
+anthropic==0.40.0
+
+# ML inference
+onnxruntime==1.20.1      # ONNX model inference (CoreML exported separately)
+
+# Timezone
+pytz==2024.2
+
+# Misc
+python-multipart==0.0.20
+websockets==14.1
+python-dotenv==1.0.1
+psycopg2-binary==2.9.10  # for alembic migrations
+
+# ── ML training extras (install separately in training env) ──────────────────
+# torch==2.5.1
+# coremltools==8.1         # CoreML export for iOS
+# onnx==1.17.0
+# scikit-learn==1.5.2
+# statsmodels==0.14.4      # Granger causality (full)
+# modal==0.73.0            # Cloud training jobs

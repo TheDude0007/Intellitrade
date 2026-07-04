@@ -1,0 +1,65 @@
+# IntelliTrade NEXUS — Fly.io App Config
+# Deploy: flyctl deploy --remote-only
+# Provision once: ./scripts/setup-fly.sh
+
+app            = "intellitrade-nexus"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# ── HTTP service (FastAPI + WebSocket) ──────────────────────────────────────
+[http_service]
+  internal_port        = 8000
+  force_https          = true
+  auto_stop_machines   = "stop"
+  auto_start_machines  = true
+  min_machines_running = 1
+
+  # WebSocket connections (SSE + WS upgrades live long)
+  [http_service.concurrency]
+    type       = "connections"
+    hard_limit = 100
+    soft_limit = 80
+
+  # Health check — FastAPI /health endpoint
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval     = "15s"
+    method       = "GET"
+    path         = "/health"
+    timeout      = "5s"
+
+# ── VM sizing ─────────────────────────────────────────────────────────────────
+# shared-cpu-1x / 512 MB handles the Claude mesh + ONNX inference fine.
+# Scale up to shared-cpu-2x / 1024 MB if agent latency spikes.
+[[vm]]
+  cpu_kind = "shared"
+  cpus     = 1
+  memory   = "512mb"
+
+# ── Release command (runs on every deploy before traffic shifts) ──────────────
+[deploy]
+  release_command = "alembic upgrade head"
+
+# ── Persistent volume for ML model artifacts ─────────────────────────────────
+# Create with: flyctl volumes create ml_models --region iad --size 1
+[[mounts]]
+  source      = "ml_models"
+  destination = "/app/ml/models"
+
+# ── Non-secret environment variables ─────────────────────────────────────────
+# Secrets (ANTHROPIC_API_KEY, DATABASE_URL, REDIS_URL, SECRET_KEY, etc.)
+# are set via: flyctl secrets set KEY=value
+[env]
+  APP_ENV                    = "production"
+  ML_MODEL_PATH              = "ml/models/flow_predictor.onnx"
+  ML_PREDICTION_ENABLED      = "true"
+  FLOW_MIN_PREMIUM           = "50000"
+  FLOW_SCORE_THRESHOLD       = "45"
+  FLOW_AGENT_MESH_THRESHOLD  = "65"
+  VMEDA_MESH_INSTANCES       = "3"
+  CLAUDE_CODE_ENABLED        = "true"
+  CAUSAL_WINDOW_MINUTES      = "15"
+  CAUSAL_MIN_STRENGTH        = "0.40"
+  FLY_REGION                 = "iad"

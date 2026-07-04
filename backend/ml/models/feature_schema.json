@@ -1,0 +1,33 @@
+{
+  "version": "2.0.0",
+  "n_features": 22,
+  "classes": [
+    "bearish",
+    "neutral",
+    "bullish"
+  ],
+  "features": [
+    "premium_log",
+    "vol_oi_ratio",
+    "dte_norm",
+    "score_norm",
+    "side_call",
+    "is_sweep",
+    "is_block",
+    "moneyness",
+    "iv_norm",
+    "delta",
+    "gamma",
+    "theta",
+    "vega",
+    "vix_norm",
+    "sector_placeholder",
+    "regime_bull",
+    "regime_bear",
+    "regime_ranging",
+    "regime_hv",
+    "regime_lv",
+    "hour_sin",
+    "hour_cos"
+  ]
+}
