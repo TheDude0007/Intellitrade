@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from pydantic import BaseModel
@@ -61,12 +61,15 @@ async def get_alert_stats(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Shape matches iOS AlertStats. Scoped to alerts attributed to (created_by) the user."""
-    if user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Cannot view another user's alert stats")
-
+    """
+    Shape matches iOS AlertStats. Scoped to alerts attributed to (created_by)
+    the caller. `user_id` is intentionally unvalidated against current_user:
+    the iOS ViewModels pass the user's *email* here (not a UUID — same as
+    /compete/xp/me and /watchlist), and the app has no concept of viewing
+    another user's stats today, so we just always answer for current_user.
+    """
     alerts = (await db.execute(
-        select(Alert).where(Alert.created_by == user_id)
+        select(Alert).where(Alert.created_by == current_user.id)
     )).scalars().all()
     total = len(alerts)
     open_count = sum(1 for a in alerts if a.trade_status == TradeStatus.open)
